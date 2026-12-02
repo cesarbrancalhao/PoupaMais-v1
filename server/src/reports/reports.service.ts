@@ -186,13 +186,38 @@ export class ReportsService {
       }
     }
 
+    const getCategoryId = async (name?: string): Promise<number | null> => {
+      if (!name) return null;
+      if (categoryMap.has(name)) return categoryMap.get(name) as number;
+      const found = await this.databaseService.query(
+        'SELECT id FROM expense_category WHERE user_id = $1 AND name = $2',
+        [userId, name],
+      );
+      if (found.rows.length > 0) {
+        categoryMap.set(name, found.rows[0].id);
+        return found.rows[0].id;
+      }
+      return null;
+    };
+
+    const getSourceId = async (name?: string): Promise<number | null> => {
+      if (!name) return null;
+      if (sourceMap.has(name)) return sourceMap.get(name) as number;
+      const found = await this.databaseService.query(
+        'SELECT id FROM income_source WHERE user_id = $1 AND name = $2',
+        [userId, name],
+      );
+      if (found.rows.length > 0) {
+        sourceMap.set(name, found.rows[0].id);
+        return found.rows[0].id;
+      }
+      return null;
+    };
+
     const expenseRows = rows.filter((r) => r.type === 'expense');
     for (const row of expenseRows) {
       try {
-        let categoryId = null;
-        if (row.category_name && categoryMap.has(row.category_name)) {
-          categoryId = categoryMap.get(row.category_name);
-        }
+        const categoryId = await getCategoryId(row.category_name);
         const result = await this.databaseService.query(
           'INSERT INTO expense (name, value, recurring, date, due_date, expense_category_id, user_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
           [
@@ -216,10 +241,7 @@ export class ReportsService {
     const incomeRows = rows.filter((r) => r.type === 'income');
     for (const row of incomeRows) {
       try {
-        let sourceId = null;
-        if (row.source_name && sourceMap.has(row.source_name)) {
-          sourceId = sourceMap.get(row.source_name);
-        }
+        const sourceId = await getSourceId(row.source_name);
         const result = await this.databaseService.query(
           'INSERT INTO income (name, value, recurring, date, due_date, income_source_id, user_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
           [
@@ -279,6 +301,16 @@ export class ReportsService {
         let goalId = null;
         if (row.goal_name && goalMap.has(row.goal_name)) {
           goalId = goalMap.get(row.goal_name);
+        }
+        if (!goalId && row.goal_name) {
+          const found = await this.databaseService.query(
+            'SELECT id FROM goal WHERE user_id = $1 AND name = $2',
+            [userId, row.goal_name],
+          );
+          if (found.rows.length > 0) {
+            goalId = found.rows[0].id;
+            goalMap.set(row.goal_name, goalId);
+          }
         }
         if (!goalId) {
           results.push(`Goal "${row.goal_name}" not found for contribution, skipped`);
